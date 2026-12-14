@@ -190,6 +190,16 @@ private fun Stat(title: String, value: String, note: String) {
 
 @Composable
 private fun Profile(name: String, place: String, setAlarm: () -> Unit, logout: () -> Unit) {
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) setAlarm()
+        else android.widget.Toast.makeText(context, "Разрешите уведомления в настройках устройства.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    val requestReminder = {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else setAlarm()
+    }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Профиль", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
@@ -205,7 +215,7 @@ private fun Profile(name: String, place: String, setAlarm: () -> Unit, logout: (
             Column(Modifier.padding(18.dp)) {
                 Text("Напоминания", fontWeight = FontWeight.Bold)
                 Text("Ежедневное уведомление о тренировке", color = Muted)
-                TextButton(onClick = setAlarm) { Text("Настроить время") }
+                TextButton(onClick = { requestReminder() }) { Text("Настроить время") }
             }
         }
         Spacer(Modifier.height(14.dp))
