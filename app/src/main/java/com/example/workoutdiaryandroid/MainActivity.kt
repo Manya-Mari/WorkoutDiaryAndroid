@@ -82,19 +82,19 @@ private fun DiaryApp() {
             } else {
                 Column(Modifier.fillMaxSize()) {
                     when (tab) {
-                        0 -> TrainingScreen(username, records, address, { adding = true }, {
+                        0 -> HistoryScreen(username, records, address, { adding = true }, {
                             val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             if (fine || coarse) address = resolveAddress(context) ?: "Не удалось определить адрес"
                             else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }, { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() })
-                        1 -> StatisticsScreen(records)
-                        else -> AccountScreen(username, { configureReminder(context) }) { storage.signOut(); logged = false }
+                        1 -> ProgressScreen(records)
+                        else -> SettingsScreen(username, { configureReminder(context) }) { storage.signOut(); logged = false }
                     }
                     NavigationBar(containerColor = Color.White, contentColor = Blue) {
-                        NavigationBarItem(tab == 0, { tab = 0 }, icon = { Text("▣") }, label = { Text("Тренировки") })
-                        NavigationBarItem(tab == 1, { tab = 1 }, icon = { Text("▥") }, label = { Text("Статистика") })
-                        NavigationBarItem(tab == 2, { tab = 2 }, icon = { Text("●") }, label = { Text("Аккаунт") })
+                        NavigationBarItem(tab == 0, { tab = 0 }, icon = { Text("◷", style = MaterialTheme.typography.titleLarge) }, label = { Text("История") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        NavigationBarItem(tab == 1, { tab = 1 }, icon = { Text("↗", style = MaterialTheme.typography.titleLarge) }, label = { Text("Прогресс") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        NavigationBarItem(tab == 2, { tab = 2 }, icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) }, label = { Text("Настройки") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
                     }
                 }
             }
@@ -152,13 +152,13 @@ private fun AuthScreen(register: (String, String) -> Boolean, login: (String, St
 }
 
 @Composable
-private fun TrainingScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit) {
+private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit) {
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("WORKOUT DIARY", color = Blue, fontWeight = FontWeight.Bold)
-            Text("Привет, " + username + "!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Каждая тренировка приближает к цели.", color = Muted)
+            Text("ИСТОРИЯ ТРЕНИРОВОК", color = Blue, fontWeight = FontWeight.Bold)
+            Text("Твои занятия", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Привет, " + username + "! Здесь собраны все сохранённые тренировки.", color = Muted)
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Blue), shape = RoundedCornerShape(22.dp)) {
@@ -184,7 +184,7 @@ private fun TrainingScreen(username: String, records: List<WorkoutEntry>, addres
                 }
             }
         }
-        item { Text("История тренировок", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { Text("Все тренировки", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (records.isEmpty()) item { EmptyState("История пока пуста", "Добавь первую тренировку — она появится здесь.") }
         else items(records, key = { it.id }) { w ->
             Card(shape = RoundedCornerShape(18.dp)) {
@@ -205,15 +205,15 @@ private fun TrainingScreen(username: String, records: List<WorkoutEntry>, addres
 }
 
 @Composable
-private fun StatisticsScreen(records: List<WorkoutEntry>) {
+private fun ProgressScreen(records: List<WorkoutEntry>) {
     val count = records.sumOf { it.exercises.size }
     val sets = records.sumOf { w -> w.exercises.sumOf { it.sets } }
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("ТВОИ РЕЗУЛЬТАТЫ", color = Blue, fontWeight = FontWeight.Bold)
-            Text("Статистика", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Краткая сводка тренировочной активности.", color = Muted)
+            Text("АНАЛИЗ РЕЗУЛЬТАТОВ", color = Blue, fontWeight = FontWeight.Bold)
+            Text("Прогресс", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Статистика и краткие итоги твоих тренировок.", color = Muted)
         }
         item { MetricCard("Всего тренировок", records.size.toString(), "Сохранено в истории") }
         item { MetricCard("Упражнения", count.toString(), sets.toString() + " рабочих подходов") }
@@ -247,15 +247,15 @@ private fun MetricCard(title: String, value: String, hint: String) {
 }
 
 @Composable
-private fun AccountScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit) {
+private fun SettingsScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onReminder()
         else android.widget.Toast.makeText(context, "Разреши уведомления в настройках устройства.", android.widget.Toast.LENGTH_LONG).show()
     }
     Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text("АККАУНТ", color = Blue, fontWeight = FontWeight.Bold)
-        Text("Профиль и настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("НАСТРОЙКИ", color = Blue, fontWeight = FontWeight.Bold)
+        Text("Профиль и уведомления", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
         Card(shape = RoundedCornerShape(20.dp)) {
             Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
