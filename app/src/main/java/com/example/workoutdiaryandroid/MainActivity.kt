@@ -22,6 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,9 +96,9 @@ private fun DiaryApp() {
                         else -> SettingsScreen(username, { configureReminder(context) }) { storage.signOut(); logged = false }
                     }
                     NavigationBar(containerColor = Color.White, contentColor = Blue) {
-                        NavigationBarItem(tab == 0, { tab = 0 }, icon = { Text("◷", style = MaterialTheme.typography.titleLarge) }, label = { Text("История") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
-                        NavigationBarItem(tab == 1, { tab = 1 }, icon = { Text("↗", style = MaterialTheme.typography.titleLarge) }, label = { Text("Прогресс") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
-                        NavigationBarItem(tab == 2, { tab = 2 }, icon = { Text("⚙", style = MaterialTheme.typography.titleLarge) }, label = { Text("Настройки") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.History, contentDescription = "История") }, label = { Text("История") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.TrendingUp, contentDescription = "Прогресс") }, label = { Text("Прогресс") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                        NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Filled.Settings, contentDescription = "Настройки") }, label = { Text("Настройки") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
                     }
                 }
             }
