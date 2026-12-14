@@ -91,9 +91,9 @@ private fun DiaryApp() {
                             val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             if (fine || coarse) address = resolveAddress(context) ?: "Не удалось определить адрес"
                             else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        }, { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() })
-                        1 -> ProgressScreen(records)
-                        else -> SettingsScreen(username, { configureReminder(context) }) { storage.signOut(); logged = false }
+                        }, { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() }, modifier = Modifier.weight(1f))
+                        1 -> ProgressScreen(records, modifier = Modifier.weight(1f))
+                        else -> SettingsScreen(username, { configureReminder(context) }, { storage.signOut(); logged = false }, modifier = Modifier.weight(1f))
                     }
                     NavigationBar(containerColor = Color.White, contentColor = Blue) {
                         NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.History, contentDescription = "История") }, label = { Text("История") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
@@ -156,9 +156,9 @@ private fun AuthScreen(register: (String, String) -> Boolean, login: (String, St
 }
 
 @Composable
-private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit) {
+private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit, modifier: Modifier = Modifier) {
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("ИСТОРИЯ ТРЕНИРОВОК", color = Blue, fontWeight = FontWeight.Bold)
             Text("Твои занятия", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -209,11 +209,11 @@ private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address
 }
 
 @Composable
-private fun ProgressScreen(records: List<WorkoutEntry>) {
+private fun ProgressScreen(records: List<WorkoutEntry>, modifier: Modifier = Modifier) {
     val count = records.sumOf { it.exercises.size }
     val sets = records.sumOf { w -> w.exercises.sumOf { it.sets } }
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("АНАЛИЗ РЕЗУЛЬТАТОВ", color = Blue, fontWeight = FontWeight.Bold)
             Text("Прогресс", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -251,13 +251,13 @@ private fun MetricCard(title: String, value: String, hint: String) {
 }
 
 @Composable
-private fun SettingsScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit) {
+private fun SettingsScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onReminder()
         else android.widget.Toast.makeText(context, "Разреши уведомления в настройках устройства.", android.widget.Toast.LENGTH_LONG).show()
     }
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
+    Column(modifier.fillMaxWidth().padding(18.dp)) {
         Text("НАСТРОЙКИ", color = Blue, fontWeight = FontWeight.Bold)
         Text("Профиль и уведомления", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
