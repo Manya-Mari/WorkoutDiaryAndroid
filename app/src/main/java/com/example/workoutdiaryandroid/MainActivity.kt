@@ -6,7 +6,9 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Geocoder
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,17 +29,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.workoutdiaryandroid.data.*
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val Green = Color(0xFF245B45)
-private val Pale = Color(0xFFDDF3E7)
-private val Ink = Color(0xFF17211D)
-private val Muted = Color(0xFF78837C)
-private val Bg = Color(0xFFF5F7F3)
+private val Blue = Color(0xFF1769AA)
+private val Sky = Color(0xFF58B8E8)
+private val PaleBlue = Color(0xFFE5F4FC)
+private val Ink = Color(0xFF142B3B)
+private val Muted = Color(0xFF718596)
+private val PageBg = Color(0xFFF3F8FC)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,39 +57,49 @@ private fun DiaryApp() {
     var logged by remember { mutableStateOf(storage.isSignedIn()) }
     var username by remember { mutableStateOf(storage.userName()) }
     var records by remember { mutableStateOf(storage.loadWorkouts()) }
-    var page by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    var place by remember { mutableStateOf("Местоположение не определено") }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        place = if (result.values.any { it }) locate(context) ?: "Не удалось получить координаты" else "Доступ не предоставлен"
+    var address by remember { mutableStateOf("Адрес не определён") }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) address = resolveAddress(context) ?: "Не удалось определить адрес"
+        else address = "Доступ к геолокации не предоставлен"
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFFE99B55), background = Bg)) {
-        Surface(Modifier.fillMaxSize(), color = Bg) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Sky, background = PageBg, surface = Color.White, onSurface = Ink)) {
+        Surface(Modifier.fillMaxSize(), color = PageBg) {
             if (!logged) {
-                Login { value -> storage.signIn(value); username = value.trim(); logged = true }
+                AuthScreen(
+                    register = { name, password ->
+                        val ok = storage.register(name, password)
+                        if (ok) { storage.signIn(name); username = name.trim(); logged = true; records = storage.loadWorkouts() }
+                        ok
+                    },
+                    login = { name, password ->
+                        val ok = storage.authenticate(name, password)
+                        if (ok) { storage.signIn(name); username = name.trim(); logged = true; records = storage.loadWorkouts() }
+                        ok
+                    }
+                )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    when (page) {
-                        0 -> Dashboard(username, records, place, { adding = true }, {
+                    when (tab) {
+                        0 -> TrainingScreen(username, records, address, { adding = true }, {
                             val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            if (fine || coarse) place = locate(context) ?: "Не удалось получить координаты"
-                            else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        }, { page = 1 })
-                        1 -> History(records) { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() }
-                        2 -> Statistics(records)
-                        else -> Profile(username, place, { reminder(context) }) { storage.signOut(); logged = false }
+                            if (fine || coarse) address = resolveAddress(context) ?: "Не удалось определить адрес"
+                            else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }, { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() })
+                        1 -> StatisticsScreen(records)
+                        else -> AccountScreen(username, { configureReminder(context) }) { storage.signOut(); logged = false }
                     }
-                    NavigationBar(containerColor = Color.White) {
-                        listOf("Главная", "История", "Прогресс", "Профиль").forEachIndexed { index, label ->
-                            NavigationBarItem(selected = page == index, onClick = { page = index },
-                                icon = { Text(listOf("⌂", "▤", "↗", "●")[index]) }, label = { Text(label) })
-                        }
+                    NavigationBar(containerColor = Color.White, contentColor = Blue) {
+                        NavigationBarItem(tab == 0, { tab = 0 }, icon = { Text("▣") }, label = { Text("Тренировки") })
+                        NavigationBarItem(tab == 1, { tab = 1 }, icon = { Text("▥") }, label = { Text("Статистика") })
+                        NavigationBarItem(tab == 2, { tab = 2 }, icon = { Text("●") }, label = { Text("Аккаунт") })
                     }
                 }
             }
-            if (adding) WorkoutDialog(place, { adding = false }) { title, location, exercises ->
-                storage.saveWorkout(WorkoutEntry(System.currentTimeMillis(), title, System.currentTimeMillis(), location, exercises))
+            if (adding) WorkoutDialog(address, { adding = false }) { title, place, exercises ->
+                storage.saveWorkout(WorkoutEntry(System.currentTimeMillis(), title, System.currentTimeMillis(), place, exercises))
                 records = storage.loadWorkouts()
                 adding = false
             }
@@ -94,72 +108,96 @@ private fun DiaryApp() {
 }
 
 @Composable
-private fun Login(onLogin: (String) -> Unit) {
+private fun AuthScreen(register: (String, String) -> Boolean, login: (String, String) -> Boolean) {
+    var isRegister by remember { mutableStateOf(true) }
     var name by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
-        Text("WORKOUT", color = Green, fontWeight = FontWeight.Bold)
-        Text("DIARY", color = Ink, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black)
-        Text("Твой прогресс — в твоих руках.", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(28.dp))
-        OutlinedTextField(name, { name = it }, label = { Text("Имя пользователя") }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { onLogin(name) }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Начать") }
-        Text("Учебная авторизация: профиль хранится локально.", color = Muted, style = MaterialTheme.typography.bodySmall)
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(62.dp).background(Blue, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+            Text("WD", color = Color.White, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("WORKOUT DIARY", color = Blue, fontWeight = FontWeight.ExtraBold)
+        Text(if (isRegister) "Создай аккаунт" else "С возвращением", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Записывай тренировки и следи за прогрессом.", color = Muted)
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(name, { name = it; error = "" }, label = { Text("Имя пользователя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(password, { password = it; error = "" }, label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+        if (isRegister) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(confirm, { confirm = it; error = "" }, label = { Text("Повтори пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        }
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = {
+            error = when {
+                name.isBlank() -> "Введи имя пользователя."
+                password.length < 6 -> "Пароль должен содержать не менее 6 символов."
+                isRegister && password != confirm -> "Пароли не совпадают."
+                isRegister && !register(name.trim(), password) -> "Аккаунт с таким именем уже существует."
+                !isRegister && !login(name.trim(), password) -> "Неверное имя пользователя или пароль."
+                else -> ""
+            }
+        }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+            Text(if (isRegister) "Зарегистрироваться" else "Войти")
+        }
+        TextButton(onClick = { isRegister = !isRegister; error = ""; confirm = "" }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (isRegister) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться")
+        }
+        Text("Аккаунт хранится локально на этом устройстве.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
-private fun Dashboard(name: String, records: List<WorkoutEntry>, place: String, add: () -> Unit, geo: () -> Unit, history: () -> Unit) {
+private fun TrainingScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit) {
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("ТВОЙ ТРЕНИРОВОЧНЫЙ ДНЕВНИК", color = Green, fontWeight = FontWeight.Bold)
-            Text("Привет, " + name + "!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("WORKOUT DIARY", color = Blue, fontWeight = FontWeight.Bold)
+            Text("Привет, " + username + "!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Каждая тренировка приближает к цели.", color = Muted)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Green), shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                    Text("ТВОЯ АКТИВНОСТЬ", color = Pale)
+            Card(colors = CardDefaults.cardColors(containerColor = Blue), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Text("ТВОЯ АКТИВНОСТЬ", color = PaleBlue)
                     Text(records.size.toString(), style = MaterialTheme.typography.displayLarge, color = Color.White, fontWeight = FontWeight.Black)
-                    Text("тренировок записано", color = Color.White)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Общий объём: " + volume.toInt() + " кг", color = Color.White)
-                    Text("Упражнений: " + records.sumOf { it.exercises.size }, color = Pale)
+                    Text("тренировок в дневнике", color = Color.White)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Объём нагрузки: " + volume.toInt() + " кг", color = Color.White)
+                    Text("Упражнений: " + records.sumOf { it.exercises.size }, color = PaleBlue)
                 }
             }
         }
-        item { Button(onClick = add, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("+  Записать тренировку") } }
+        item { Button(onClick = add, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("+  Записать тренировку") } }
         item {
             Card(shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Место тренировки", fontWeight = FontWeight.Bold); Text(place, color = Muted, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = geo) { Text("Определить") }
-                }
-            }
-        }
-        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Последние тренировки", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); TextButton(onClick = history) { Text("Все") } } }
-        if (records.isEmpty()) item { Empty("Пока нет тренировок", "Добавь первую запись, чтобы начать отслеживать прогресс.") }
-        else items(records.take(3), key = { it.id }) { WorkoutCard(it) }
-    }
-}
-
-@Composable
-private fun History(records: List<WorkoutEntry>, delete: (Long) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("История", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Все сохранённые тренировки", color = Muted)
-        if (records.isEmpty()) Empty("История пуста", "Сохрани тренировку, чтобы она появилась здесь.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(records, key = { it.id }) { w ->
-                Card(shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text(w.title, fontWeight = FontWeight.Bold); Text(date(w.date), color = Muted, style = MaterialTheme.typography.bodySmall) }
-                            TextButton(onClick = { delete(w.id) }) { Text("Удалить") }
-                        }
-                        w.exercises.forEach { e -> Text("• " + e.name + ": " + e.sets + " × " + e.reps + " · " + e.weight + " кг") }
-                        Text("⌖ " + w.location, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f)) {
+                        Text("Место тренировки", fontWeight = FontWeight.Bold)
+                        Text(address, color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton(onClick = locate) { Text("Определить") }
+                }
+            }
+        }
+        item { Text("История тренировок", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        if (records.isEmpty()) item { EmptyState("История пока пуста", "Добавь первую тренировку — она появится здесь.") }
+        else items(records, key = { it.id }) { w ->
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(w.title, fontWeight = FontWeight.Bold)
+                            Text(formatDate(w.date), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { delete(w.id) }) { Text("Удалить") }
+                    }
+                    w.exercises.forEach { e -> Text("• " + e.name + ": " + e.sets + " × " + e.reps + " · " + e.weight + " кг") }
+                    Text("⌖  " + w.location, color = Blue, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -167,62 +205,85 @@ private fun History(records: List<WorkoutEntry>, delete: (Long) -> Unit) {
 }
 
 @Composable
-private fun Statistics(records: List<WorkoutEntry>) {
-    val exerciseCount = records.sumOf { it.exercises.size }
+private fun StatisticsScreen(records: List<WorkoutEntry>) {
+    val count = records.sumOf { it.exercises.size }
     val sets = records.sumOf { w -> w.exercises.sumOf { it.sets } }
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Прогресс", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Твои результаты в цифрах", color = Muted)
-        Spacer(Modifier.height(16.dp))
-        Stat("Всего тренировок", records.size.toString(), "Записей в дневнике")
-        Stat("Выполнено упражнений", exerciseCount.toString(), sets.toString() + " рабочих подходов")
-        Stat("Общий объём нагрузки", volume.toInt().toString() + " кг", "Подходы × повторения × вес")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("ТВОИ РЕЗУЛЬТАТЫ", color = Blue, fontWeight = FontWeight.Bold)
+            Text("Статистика", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Краткая сводка тренировочной активности.", color = Muted)
+        }
+        item { MetricCard("Всего тренировок", records.size.toString(), "Сохранено в истории") }
+        item { MetricCard("Упражнения", count.toString(), sets.toString() + " рабочих подходов") }
+        item { MetricCard("Общий объём", volume.toInt().toString() + " кг", "Подходы × повторы × вес") }
+        item { MetricCard("Последняя тренировка", records.firstOrNull()?.let { formatDate(it.date) } ?: "Пока нет", "Дата последней записи") }
+        item { Text("Последние занятия", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        if (records.isEmpty()) item { EmptyState("Нет данных для статистики", "Запиши тренировку, чтобы увидеть показатели.") }
+        else items(records.take(5), key = { it.id }) { w ->
+            Card(shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(w.title, fontWeight = FontWeight.Bold)
+                        Text(formatDate(w.date), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(w.exercises.size.toString() + " упр.", color = Blue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Stat(title: String, value: String, note: String) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(18.dp)) { Text(title, color = Muted); Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text(note, color = Muted) }
+private fun MetricCard(title: String, value: String, hint: String) {
+    Card(shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text(title, color = Muted)
+            Text(value, color = Blue, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(hint, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
-private fun Profile(name: String, place: String, setAlarm: () -> Unit, logout: () -> Unit) {
+private fun AccountScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit) {
     val context = LocalContext.current
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) setAlarm()
-        else android.widget.Toast.makeText(context, "Разрешите уведомления в настройках устройства.", android.widget.Toast.LENGTH_LONG).show()
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onReminder()
+        else android.widget.Toast.makeText(context, "Разреши уведомления в настройках устройства.", android.widget.Toast.LENGTH_LONG).show()
     }
-    val requestReminder = {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else setAlarm()
-    }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Профиль", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(18.dp))
-        Card(shape = RoundedCornerShape(18.dp)) {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("АККАУНТ", color = Blue, fontWeight = FontWeight.Bold)
+        Text("Профиль и настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        Card(shape = RoundedCornerShape(20.dp)) {
             Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).background(Pale, CircleShape), contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), color = Green, fontWeight = FontWeight.Bold) }
-                Spacer(Modifier.width(12.dp))
-                Column { Text(name, fontWeight = FontWeight.Bold); Text("Локальный профиль", color = Muted) }
+                Box(Modifier.size(54.dp).background(PaleBlue, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(username.take(1).uppercase(), color = Blue, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(username, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Локальный аккаунт", color = Muted)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Card(shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Напоминания", fontWeight = FontWeight.Bold)
-                Text("Ежедневное уведомление о тренировке", color = Muted)
-                TextButton(onClick = { requestReminder() }) { Text("Настроить время") }
+        Card(shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Text("Уведомления", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("Выбери время ежедневного напоминания о тренировке.", color = Muted)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else onReminder()
+                }) { Text("Настроить напоминание") }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Последнее местоположение", fontWeight = FontWeight.Bold)
-        Text(place, color = Muted)
         Spacer(Modifier.weight(1f))
-        OutlinedButton(onClick = logout, modifier = Modifier.fillMaxWidth()) { Text("Выйти из профиля") }
+        OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта") }
     }
 }
 
@@ -234,20 +295,22 @@ private class ExerciseDraft {
 }
 
 @Composable
-private fun WorkoutDialog(place: String, dismiss: () -> Unit, save: (String, String, List<ExerciseEntry>) -> Unit) {
+private fun WorkoutDialog(address: String, onDismiss: () -> Unit, onSave: (String, String, List<ExerciseEntry>) -> Unit) {
     var title by remember { mutableStateOf("Силовая тренировка") }
-    var location by remember { mutableStateOf(if (place.startsWith("Местоположение")) "Не указано" else place) }
-    val rows = remember { mutableStateListOf(ExerciseDraft()) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Новая тренировка") },
+    var place by remember { mutableStateOf(address) }
+    val exercises = remember { mutableStateListOf(ExerciseDraft()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новая тренировка") },
         text = {
             LazyColumn(Modifier.heightIn(max = 470.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 item {
                     OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(location, { location = it }, label = { Text("Место") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(place, { place = it }, label = { Text("Адрес / место") }, modifier = Modifier.fillMaxWidth())
                     Text("Упражнения", fontWeight = FontWeight.Bold)
                 }
-                items(rows) { row ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Bg)) {
+                items(exercises) { row ->
+                    Card(colors = CardDefaults.cardColors(containerColor = PageBg)) {
                         Column(Modifier.padding(8.dp)) {
                             OutlinedTextField(row.name, { row.name = it }, label = { Text("Упражнение") }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -258,53 +321,45 @@ private fun WorkoutDialog(place: String, dismiss: () -> Unit, save: (String, Str
                         }
                     }
                 }
-                item { TextButton(onClick = { rows.add(ExerciseDraft()) }) { Text("+ Добавить упражнение") } }
+                item { TextButton(onClick = { exercises.add(ExerciseDraft()) }) { Text("+ Добавить упражнение") } }
             }
         },
         confirmButton = {
-            Button(enabled = title.isNotBlank() && rows.any { it.name.isNotBlank() }, onClick = {
-                val result = rows.filter { it.name.isNotBlank() }.map {
+            Button(enabled = title.isNotBlank() && exercises.any { it.name.isNotBlank() }, onClick = {
+                val parsed = exercises.filter { it.name.isNotBlank() }.map {
                     ExerciseEntry(it.name.trim(), it.sets.toIntOrNull()?.coerceAtLeast(1) ?: 1, it.reps.toIntOrNull()?.coerceAtLeast(1) ?: 1, it.weight.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0)
                 }
-                save(title.trim(), location.ifBlank { "Не указано" }, result)
+                onSave(title.trim(), place.ifBlank { "Адрес не указан" }, parsed)
             }) { Text("Сохранить") }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
 @Composable
-private fun WorkoutCard(w: WorkoutEntry) {
-    Card(shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(w.title, fontWeight = FontWeight.Bold)
-            Text(date(w.date), color = Muted, style = MaterialTheme.typography.bodySmall)
-            Text(w.exercises.size.toString() + " упражнений · " + w.exercises.sumOf { it.sets } + " подходов", color = Green)
-        }
-    }
-}
-
-@Composable
-private fun Empty(title: String, subtitle: String) {
+private fun EmptyState(title: String, subtitle: String) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("＋", color = Green, style = MaterialTheme.typography.displaySmall)
+        Text("＋", color = Sky, style = MaterialTheme.typography.displaySmall)
         Text(title, fontWeight = FontWeight.Bold)
         Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
-private fun date(value: Long) = SimpleDateFormat("d MMM yyyy, HH:mm", Locale("ru")).format(Date(value))
+private fun formatDate(value: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale("ru")).format(Date(value))
 
-@Suppress("MissingPermission")
-private fun locate(context: Context): String? {
+@Suppress("MissingPermission", "DEPRECATION")
+private fun resolveAddress(context: Context): String? {
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    val result = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstNotNullOfOrNull { provider ->
+    val location = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).firstNotNullOfOrNull { provider ->
         runCatching { if (manager.isProviderEnabled(provider)) manager.getLastKnownLocation(provider) else null }.getOrNull()
     } ?: return null
-    return String.format(Locale.US, "%.5f, %.5f", result.latitude, result.longitude)
+    if (!Geocoder.isPresent()) return "Адресный сервис недоступен"
+    return runCatching {
+        Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()?.getAddressLine(0)
+    }.getOrNull()
 }
 
-private fun reminder(context: Context) {
+private fun configureReminder(context: Context) {
     val now = Calendar.getInstance()
     TimePickerDialog(context, { _, hour, minute ->
         val alarmTime = Calendar.getInstance().apply {
@@ -315,6 +370,6 @@ private fun reminder(context: Context) {
         val pending = android.app.PendingIntent.getBroadcast(context, 1001, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarm.setRepeating(AlarmManager.RTC_WAKEUP, alarmTime.timeInMillis, AlarmManager.INTERVAL_DAY, pending)
-        android.widget.Toast.makeText(context, "Напоминание установлено: " + "%02d:%02d".format(hour, minute), android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(context, "Напоминание установлено: %02d:%02d".format(hour, minute), android.widget.Toast.LENGTH_LONG).show()
     }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
 }
