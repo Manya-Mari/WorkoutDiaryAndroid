@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import com.example.workoutdiaryandroid.data.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -378,6 +379,10 @@ private fun resolveAddress(context: Context): String? {
 private fun configureReminder(context: Context, onTimeSelected: (Int, Int) -> Unit) {
     val now = Calendar.getInstance()
     TimePickerDialog(context, { _, hour, minute ->
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            android.widget.Toast.makeText(context, "Уведомления отключены для приложения. Разреши их в настройках Android.", android.widget.Toast.LENGTH_LONG).show()
+            return@TimePickerDialog
+        }
         val alarmTime = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
