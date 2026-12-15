@@ -76,7 +76,7 @@ private fun DiaryApp() {
                 AuthScreen(
                     register = { name, password ->
                         val ok = storage.register(name, password)
-                        if (ok) { storage.signIn(name); username = name.trim(); logged = true; records = storage.loadWorkouts() }
+                        if (ok) { storage.signIn(name); username = name.trim(); logged = true; records = storage.loadWorkouts(); reminderTime = storage.loadReminderTime() }
                         ok
                     },
                     login = { name, password ->
