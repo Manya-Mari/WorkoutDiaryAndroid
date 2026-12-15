@@ -61,6 +61,7 @@ private fun DiaryApp() {
     var logged by remember { mutableStateOf(storage.isSignedIn()) }
     var username by remember { mutableStateOf(storage.userName()) }
     var records by remember { mutableStateOf(storage.loadWorkouts()) }
+    var reminderTime by remember { mutableStateOf(storage.loadReminderTime()) }
     var tab by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("Адрес не определён") }
@@ -93,7 +94,12 @@ private fun DiaryApp() {
                             else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }, { id -> storage.deleteWorkout(id); records = storage.loadWorkouts() }, modifier = Modifier.weight(1f))
                         1 -> ProgressScreen(records, modifier = Modifier.weight(1f))
-                        else -> SettingsScreen(username, { configureReminder(context) }, { storage.signOut(); logged = false }, modifier = Modifier.weight(1f))
+                        else -> SettingsScreen(username, reminderTime, {
+                            configureReminder(context) { hour, minute ->
+                                storage.saveReminderTime(hour, minute)
+                                reminderTime = hour to minute
+                            }
+                        }, { storage.signOut(); logged = false }, modifier = Modifier.weight(1f))
                     }
                     NavigationBar(containerColor = Color.White, contentColor = Blue) {
                         NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.History, contentDescription = "История") }, label = { Text("История") }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = PaleBlue, unselectedIconColor = Muted, unselectedTextColor = Muted))
@@ -251,7 +257,7 @@ private fun MetricCard(title: String, value: String, hint: String) {
 }
 
 @Composable
-private fun SettingsScreen(username: String, onReminder: () -> Unit, onLogout: () -> Unit, modifier: Modifier = Modifier) {
+private fun SettingsScreen(username: String, reminderTime: Pair<Int, Int>?, onReminder: () -> Unit, onLogout: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onReminder()
@@ -278,6 +284,12 @@ private fun SettingsScreen(username: String, onReminder: () -> Unit, onLogout: (
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
                 Text("Уведомления", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 Text("Выбери время ежедневного напоминания о тренировке.", color = Muted)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    reminderTime?.let { "Напоминание включено: %02d:%02d".format(it.first, it.second) } ?: "Напоминание пока не настроено",
+                    color = if (reminderTime == null) Muted else Blue,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
                     if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -363,7 +375,7 @@ private fun resolveAddress(context: Context): String? {
     }.getOrNull()
 }
 
-private fun configureReminder(context: Context) {
+private fun configureReminder(context: Context, onTimeSelected: (Int, Int) -> Unit) {
     val now = Calendar.getInstance()
     TimePickerDialog(context, { _, hour, minute ->
         val alarmTime = Calendar.getInstance().apply {
@@ -371,9 +383,15 @@ private fun configureReminder(context: Context) {
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
         val intent = Intent(context, ReminderReceiver::class.java)
-        val pending = android.app.PendingIntent.getBroadcast(context, 1001, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val requestCode = context.getSharedPreferences("workout_diary", Context.MODE_PRIVATE)
+            .getString("signed_account", "default").orEmpty().hashCode()
+        val pending = android.app.PendingIntent.getBroadcast(
+            context, requestCode, intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setRepeating(AlarmManager.RTC_WAKEUP, alarmTime.timeInMillis, AlarmManager.INTERVAL_DAY, pending)
-        android.widget.Toast.makeText(context, "Напоминание установлено: %02d:%02d".format(hour, minute), android.widget.Toast.LENGTH_LONG).show()
+        alarm.setInexactRepeating(AlarmManager.RTC_WAKEUP, alarmTime.timeInMillis, AlarmManager.INTERVAL_DAY, pending)
+        onTimeSelected(hour, minute)
+        android.widget.Toast.makeText(context, "Ежедневное напоминание установлено: %02d:%02d".format(hour, minute), android.widget.Toast.LENGTH_LONG).show()
     }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
 }
