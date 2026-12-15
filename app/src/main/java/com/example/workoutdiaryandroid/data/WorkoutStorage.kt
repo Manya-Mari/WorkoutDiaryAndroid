@@ -22,6 +22,8 @@ class WorkoutStorage(context: Context) {
     private fun normalize(name: String) = name.trim().lowercase()
     private fun accountKey(name: String, field: String) = "account_${normalize(name)}_$field"
     private fun workoutsKey(name: String) = "workouts_${normalize(name)}"
+    private fun reminderHourKey(name: String) = "reminder_${normalize(name)}_hour"
+    private fun reminderMinuteKey(name: String) = "reminder_${normalize(name)}_minute"
 
     private fun migrateLegacyAccount() {
         val legacyName = prefs.getString("account_name", null) ?: return
@@ -90,6 +92,18 @@ class WorkoutStorage(context: Context) {
     private fun currentAccount(): String = prefs.getString("signed_account", null)
         ?: prefs.getString("account_name", null)
         ?: ""
+
+    fun saveReminderTime(hour: Int, minute: Int) {
+        val account = currentAccount()
+        if (account.isBlank()) return
+        prefs.edit().putInt(reminderHourKey(account), hour).putInt(reminderMinuteKey(account), minute).apply()
+    }
+
+    fun loadReminderTime(): Pair<Int, Int>? {
+        val account = currentAccount()
+        if (account.isBlank() || !prefs.contains(reminderHourKey(account)) || !prefs.contains(reminderMinuteKey(account))) return null
+        return prefs.getInt(reminderHourKey(account), 0) to prefs.getInt(reminderMinuteKey(account), 0)
+    }
 
     private fun hashPassword(password: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
