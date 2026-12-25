@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Разрешения, которые приложение запрашивает для геолокации и уведомлений. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Основные настройки и зарегистрированные компоненты приложения. -->
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -13,7 +15,9 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.WorkoutDiaryAndroid">
+        <!-- Получатель системного события ежедневного напоминания. -->
         <receiver android:name=".ReminderReceiver" android:enabled="true" android:exported="false" />
+        <!-- Главный экран приложения; intent-filter делает его точкой запуска. -->
         <activity android:name=".MainActivity" android:exported="true" android:label="Workout Diary"
             android:theme="@style/Theme.WorkoutDiaryAndroid" android:windowSoftInputMode="adjustResize">
             <intent-filter>
