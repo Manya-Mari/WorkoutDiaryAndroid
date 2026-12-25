@@ -48,6 +48,7 @@ private val Ink = Color(0xFF142B3B)
 private val Muted = Color(0xFF718596)
 private val PageBg = Color(0xFFF3F8FC)
 
+// Главная Activity приложения: запускает Compose-интерфейс.
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Корневой composable: хранит состояние приложения и переключает основные экраны.
 @Composable
 private fun DiaryApp() {
     val context = LocalContext.current
@@ -66,6 +68,7 @@ private fun DiaryApp() {
     var tab by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("Адрес не определён") }
+    // Запрашиваем разрешения на точную и приблизительную геолокацию средствами Android.
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) address = resolveAddress(context) ?: "Не удалось определить адрес"
         else address = "Доступ к геолокации не предоставлен"
@@ -118,6 +121,7 @@ private fun DiaryApp() {
     }
 }
 
+// Экран регистрации и входа. Проверку учётных данных выполняет WorkoutStorage.
 @Composable
 private fun AuthScreen(register: (String, String) -> Boolean, login: (String, String) -> Boolean) {
     var isRegister by remember { mutableStateOf(true) }
@@ -162,6 +166,7 @@ private fun AuthScreen(register: (String, String) -> Boolean, login: (String, St
     }
 }
 
+// Экран истории: показывает сохранённые занятия, позволяет добавить, удалить и определить место.
 @Composable
 private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address: String, add: () -> Unit, locate: () -> Unit, delete: (Long) -> Unit, modifier: Modifier = Modifier) {
     val volume = records.sumOf { w -> w.exercises.sumOf { it.sets * it.reps * it.weight } }
@@ -215,6 +220,7 @@ private fun HistoryScreen(username: String, records: List<WorkoutEntry>, address
     }
 }
 
+// Экран статистики: рассчитывает показатели по уже сохранённым тренировкам.
 @Composable
 private fun ProgressScreen(records: List<WorkoutEntry>, modifier: Modifier = Modifier) {
     val count = records.sumOf { it.exercises.size }
@@ -257,6 +263,7 @@ private fun MetricCard(title: String, value: String, hint: String) {
     }
 }
 
+// Экран настроек аккаунта и ежедневного напоминания.
 @Composable
 private fun SettingsScreen(username: String, reminderTime: Pair<Int, Int>?, onReminder: () -> Unit, onLogout: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -311,6 +318,7 @@ private class ExerciseDraft {
     var weight by mutableStateOf("0")
 }
 
+// Диалог создания тренировки и ввода параметров каждого упражнения.
 @Composable
 private fun WorkoutDialog(address: String, onDismiss: () -> Unit, onSave: (String, String, List<ExerciseEntry>) -> Unit) {
     var title by remember { mutableStateOf("Силовая тренировка") }
@@ -362,8 +370,11 @@ private fun EmptyState(title: String, subtitle: String) {
     }
 }
 
+// Преобразует время тренировки в дату и время для отображения в интерфейсе.
 private fun formatDate(value: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale("ru")).format(Date(value))
 
+// Получает последнее известное местоположение и пытается преобразовать координаты в адрес.
+// Вызывается после проверки разрешения на геолокацию.
 @Suppress("MissingPermission", "DEPRECATION")
 private fun resolveAddress(context: Context): String? {
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -376,6 +387,7 @@ private fun resolveAddress(context: Context): String? {
     }.getOrNull()
 }
 
+// Показывает выбор времени и регистрирует ежедневное неточное событие через AlarmManager.
 private fun configureReminder(context: Context, onTimeSelected: (Int, Int) -> Unit) {
     val now = Calendar.getInstance()
     TimePickerDialog(context, { _, hour, minute ->
@@ -390,11 +402,13 @@ private fun configureReminder(context: Context, onTimeSelected: (Int, Int) -> Un
         val intent = Intent(context, ReminderReceiver::class.java)
         val requestCode = context.getSharedPreferences("workout_diary", Context.MODE_PRIVATE)
             .getString("signed_account", "default").orEmpty().hashCode()
+        // PendingIntent позволяет Android вызвать ReminderReceiver в запланированное время.
         val pending = android.app.PendingIntent.getBroadcast(
             context, requestCode, intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        // Повторение ежедневное, но система может немного сдвигать время доставки ради экономии энергии.
         alarm.setInexactRepeating(AlarmManager.RTC_WAKEUP, alarmTime.timeInMillis, AlarmManager.INTERVAL_DAY, pending)
         onTimeSelected(hour, minute)
         android.widget.Toast.makeText(context, "Ежедневное напоминание установлено: %02d:%02d".format(hour, minute), android.widget.Toast.LENGTH_LONG).show()
