@@ -9,9 +9,12 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
+// Модель одного упражнения: название, количество подходов и повторений, рабочий вес.
 data class ExerciseEntry(val name: String, val sets: Int, val reps: Int, val weight: Double)
+// Модель тренировки: идентификатор, название, дата, место и список упражнений.
 data class WorkoutEntry(val id: Long, val title: String, val date: Long, val location: String, val exercises: List<ExerciseEntry>)
 
+// Отвечает за локальное хранение аккаунтов, настроек и тренировок в SharedPreferences.
 class WorkoutStorage(context: Context) {
     private val prefs = context.getSharedPreferences("workout_diary", Context.MODE_PRIVATE)
 
@@ -25,6 +28,7 @@ class WorkoutStorage(context: Context) {
     private fun reminderHourKey(name: String) = "reminder_${normalize(name)}_hour"
     private fun reminderMinuteKey(name: String) = "reminder_${normalize(name)}_minute"
 
+    // Переносит данные старого формата в ключи, привязанные к конкретному аккаунту.
     private fun migrateLegacyAccount() {
         val legacyName = prefs.getString("account_name", null) ?: return
         if (legacyName.isBlank() || !prefs.contains("password_hash")) return
@@ -48,6 +52,7 @@ class WorkoutStorage(context: Context) {
 
     fun userName(): String = prefs.getString("signed_user_name", "") ?: ""
 
+    // Создаёт аккаунт: генерирует соль и сохраняет не исходный пароль, а его PBKDF2-хеш.
     fun register(name: String, password: String): Boolean {
         val cleanName = name.trim()
         val normalized = normalize(cleanName)
@@ -65,6 +70,7 @@ class WorkoutStorage(context: Context) {
         return true
     }
 
+    // Проверяет пароль, повторно вычисляя хеш с сохранённой солью.
     fun authenticate(name: String, password: String): Boolean {
         val normalized = normalize(name)
         val storedHash = prefs.getString(accountKey(normalized, "password_hash"), null) ?: return false
@@ -75,6 +81,7 @@ class WorkoutStorage(context: Context) {
         }.getOrDefault(false)
     }
 
+    // Запоминает, какой локальный аккаунт сейчас используется.
     fun signIn(name: String) {
         val normalized = normalize(name)
         val displayName = prefs.getString(accountKey(normalized, "user_name"), name.trim()) ?: name.trim()
@@ -85,6 +92,7 @@ class WorkoutStorage(context: Context) {
             .apply()
     }
 
+    // Завершает текущую сессию, не удаляя сохранённые данные аккаунта.
     fun signOut() {
         prefs.edit().putBoolean("signed_in", false).remove("signed_account").remove("signed_user_name").apply()
     }
@@ -93,6 +101,7 @@ class WorkoutStorage(context: Context) {
         ?: prefs.getString("account_name", null)
         ?: ""
 
+    // Сохраняет выбранное время напоминания отдельно для текущего аккаунта.
     fun saveReminderTime(hour: Int, minute: Int) {
         val account = currentAccount()
         if (account.isBlank()) return
@@ -105,12 +114,14 @@ class WorkoutStorage(context: Context) {
         return prefs.getInt(reminderHourKey(account), 0) to prefs.getInt(reminderMinuteKey(account), 0)
     }
 
+    // Получает криптографический хеш пароля с помощью PBKDF2 и случайной соли.
     private fun hashPassword(password: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
         finally { spec.clearPassword() }
     }
 
+    // Читает JSON из SharedPreferences и восстанавливает список тренировок.
     fun loadWorkouts(): List<WorkoutEntry> {
         val key = workoutsKey(currentAccount())
         val raw = prefs.getString(key, "[]") ?: "[]"
@@ -132,15 +143,18 @@ class WorkoutStorage(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    // Добавляет тренировку или заменяет запись с таким же идентификатором.
     fun saveWorkout(workout: WorkoutEntry) {
         val all = loadWorkouts().filterNot { it.id == workout.id } + workout
         saveWorkoutList(all)
     }
 
+    // Удаляет тренировку по её уникальному идентификатору.
     fun deleteWorkout(id: Long) {
         saveWorkoutList(loadWorkouts().filterNot { it.id == id })
     }
 
+    // Преобразует модели тренировок в JSON и сохраняет их для текущего аккаунта.
     private fun saveWorkoutList(workouts: List<WorkoutEntry>) {
         val array = JSONArray()
         workouts.sortedByDescending { it.date }.forEach { item ->
